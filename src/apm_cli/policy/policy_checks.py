@@ -779,6 +779,33 @@ def _check_mcp_self_defined(
 
 
 _UNPINNED_VERSIONS = frozenset({"", "latest"})
+_VERSION_RANGE_CHARS = frozenset("^~*<>=|,")
+
+
+def _is_floating_mcp_version(version: object) -> bool:
+    """True when *version* is a floating semver range or wildcard, not an exact pin."""
+    value = str(version or "").strip()
+    if any(ch.isspace() or ch in _VERSION_RANGE_CHARS for ch in value):
+        return True
+    core = value[1:] if value[:1] in "vV" and value[1:] else value
+    core = core.split("+", 1)[0].split("-", 1)[0]
+    return any(seg.lower() == "x" for seg in core.split("."))
+
+
+def _mcp_unpinned_reason(version: object) -> str | None:
+    """Return a violation reason, or None when *version* is an exact pin."""
+    value = str(version or "").strip()
+    if not value or value.lower() in _UNPINNED_VERSIONS:
+        return (
+            "no pinned version; resolves to the registry's latest release "
+            "(declare `version:` in apm.yml)"
+        )
+    if _is_floating_mcp_version(value):
+        return (
+            f"floating/range version {value!r}; declare an exact pin in "
+            "`version:` (e.g. 1.2.0)"
+        )
+    return None
 
 
 def _check_mcp_pinned_version(mcp_deps: list, policy: McpPolicy) -> CheckResult:
@@ -788,6 +815,8 @@ def _check_mcp_pinned_version(mcp_deps: list, policy: McpPolicy) -> CheckResult:
     the default. Only servers declared in the root apm.yml are judged: the
     consumer cannot edit a transitive package's own manifest, and a
     self-defined server (``registry: false``) has no registry release to pin.
+    A pin must be an exact version (for example ``1.2.0`` or ``1.2.0-rc.1``);
+    missing, empty, ``latest``, and floating ranges or wildcards fail.
     """
     check_name = "mcp-pinned-version"
     if not policy.require_pinned_version:
@@ -798,16 +827,11 @@ def _check_mcp_pinned_version(mcp_deps: list, policy: McpPolicy) -> CheckResult:
         )
 
     violations = {
-        m.name: PolicySubject(
-            m.name,
-            "no pinned version; resolves to the registry's latest release "
-            "(declare `version:` in apm.yml)",
-            remedy=None,
-        )
+        m.name: PolicySubject(m.name, reason, remedy=None)
         for m in mcp_deps
         if m.registry is not False
         and not getattr(m, "resolved_by", None)
-        and str(m.version or "").strip().lower() in _UNPINNED_VERSIONS
+        and (reason := _mcp_unpinned_reason(m.version))
     }
     if not violations:
         return CheckResult(

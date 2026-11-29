@@ -525,8 +525,27 @@ class TestMcpPinnedVersion:
         result = _check_mcp_pinned_version(mcp, McpPolicy(require_pinned_version=True))
         assert not result.passed
 
+    @pytest.mark.parametrize(
+        "version",
+        ["^1.2.0", "~1.2.0", "1.x", "1.2.X", "*", ">=1.0.0", "1.0.0 || 2.0.0"],
+    )
+    def test_fail_floating_range_versions(self, version):
+        mcp = _make_mcp_deps([{"name": "io.github.owner/server", "version": version}])
+        result = _check_mcp_pinned_version(mcp, McpPolicy(require_pinned_version=True))
+        assert not result.passed
+        assert result.details == [
+            f"io.github.owner/server: floating/range version {version!r}; "
+            "declare an exact pin in `version:` (e.g. 1.2.0)"
+        ]
+
     def test_pass_pinned_registry_server(self):
         mcp = _make_mcp_deps([{"name": "io.github.owner/server", "version": "1.4.2"}])
+        result = _check_mcp_pinned_version(mcp, McpPolicy(require_pinned_version=True))
+        assert result.passed
+
+    @pytest.mark.parametrize("version", ["1.2.0", "v1.2.0", "1.2.0-rc.1"])
+    def test_pass_exact_pinned_versions(self, version):
+        mcp = _make_mcp_deps([{"name": "io.github.owner/server", "version": version}])
         result = _check_mcp_pinned_version(mcp, McpPolicy(require_pinned_version=True))
         assert result.passed
 
